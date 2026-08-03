@@ -1,0 +1,70 @@
+.app {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 2rem 1rem 3rem;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.subtitle {
+  margin-bottom: 1.5rem;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  background: var(--social-bg);
+}
+
+label {
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+input,
+button {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font: inherit;
+}
+
+input {
+  padding: 0.6rem 0.75rem;
+  background: var(--bg);
+  color: var(--text-h);
+}
+
+button {
+  margin-top: 0.4rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.status {
+  margin: 1rem 0;
+}
+
+.error {
+  color: #dc2626;
+}
+
+pre {
+  margin: 0;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-h);
+}
