@@ -1,8 +1,8 @@
 # imqbd Frontend (React + Vite)
 
-This frontend connects to the QTSC telemetry gateway at:
+This frontend connects to the WhatsHot PQC Shielding Gateway at:
 
-- `https://whatshot-qtsc-core.onrender.com`
+- `https://api.imqbd.org`
 
 ## Setup
 
@@ -12,14 +12,11 @@ This frontend connects to the QTSC telemetry gateway at:
    npm install
    ```
 
-2. Copy `.env.example` to `.env.local` and set your real key:
+2. Copy `.env.example` to `.env.local` and override the backend URL if needed:
 
    ```env
-   VITE_API_BASE_URL=/api
-   VITE_API_KEY=YOUR_REAL_ENTERPRISE_API_KEY
+   VITE_API_BASE_URL=https://api.imqbd.org
    ```
-
-   The `/api` base uses the Vite dev proxy to avoid local browser CORS issues.
 
 3. Start the dev server:
 
@@ -35,17 +32,14 @@ This frontend connects to the QTSC telemetry gateway at:
    - Build Command: `npm install && npm run build`
    - Publish Directory: `dist`
 4. Add environment variables in Render:
-   - `VITE_API_BASE_URL=https://whatshot-qtsc-core.onrender.com`
-   - `VITE_API_KEY=YOUR_REAL_ENTERPRISE_API_KEY`
+   - `VITE_API_BASE_URL=https://api.imqbd.org`
 5. Deploy.
-
-Note: `VITE_API_KEY` is embedded in frontend build output. For stricter security, route requests through a server-side proxy you control instead of exposing a long-lived enterprise key in browser code.
 
 ## Endpoint used
 
-The app posts telemetry checks to:
+The app posts PQC shield evaluations to:
 
-- `POST /v1/audit/ternary-check`
+- `POST /v1/pqc/proxy-eval`
 
 with JSON payload like:
 
@@ -53,7 +47,7 @@ with JSON payload like:
 {
   "asset_id": "DA-000000992",
   "metadata": {
-    "action": "simulate_su3"
+    "action": "evaluate_su3_shield"
   }
 }
 ```

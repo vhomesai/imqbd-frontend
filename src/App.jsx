@@ -1,80 +1,114 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
-import { submitTernaryCheck } from './api/qtsc'
+import { apiBaseUrl, submitPqcShieldEval } from './api/qtsc'
+
+const refreshIntervalMs = 10000
+const defaultAssetId = 'DA-000000992'
+const defaultAction = 'evaluate_su3_shield'
 
 function App() {
-  const [assetId, setAssetId] = useState('DA-000000992')
-  const [action, setAction] = useState('simulate_su3')
-  const [responseData, setResponseData] = useState(null)
+  const [assetId, setAssetId] = useState(defaultAssetId)
+  const [action, setAction] = useState(defaultAction)
+  const [shieldData, setShieldData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [lastUpdated, setLastUpdated] = useState('')
 
-  const endpoint = useMemo(() => {
-    const base = import.meta.env.VITE_API_BASE_URL || 'https://whatshot-qtsc-core.onrender.com'
-    return base.replace(/\/$/, '')
-  }, [])
+  const endpoint = useMemo(() => apiBaseUrl, [])
 
-  async function handleSubmit(event) {
-    event.preventDefault()
-    setError('')
-    setResponseData(null)
+  async function fetchShieldEval() {
     setLoading(true)
+    setError('')
 
     try {
-      const data = await submitTernaryCheck({
-        asset_id: assetId.trim() || 'DA-000000992',
-        ...(action.trim() ? { metadata: { action: action.trim() } } : {}),
+      const data = await submitPqcShieldEval({
+        asset_id: assetId.trim() || defaultAssetId,
+        metadata: { action: action.trim() || defaultAction },
       })
-      setResponseData(data)
+
+      setShieldData(data)
+      setLastUpdated(new Date().toLocaleTimeString())
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Unknown error')
+      setError(requestError instanceof Error ? requestError.message : 'Unknown request error.')
     } finally {
       setLoading(false)
     }
   }
 
-  return (
-    <main className="app">
-      <h1>imqbd.org QTSC Gateway</h1>
-      <p className="subtitle">
-        The frontend now uses a single, dependency-light React render path and calls the verified
-        telemetry backend directly.
-      </p>
+  useEffect(() => {
+    fetchShieldEval()
+    const intervalId = window.setInterval(fetchShieldEval, refreshIntervalMs)
+    return () => window.clearInterval(intervalId)
+  }, [])
 
-      <section className="panel panel--summary">
-        <p className="eyebrow">Endpoint</p>
-        <p className="endpoint">{endpoint}</p>
+  return (
+    <main className="dashboard-shell">
+      <section className="hero-panel">
+        <div>
+          <p className="eyebrow">Post-Quantum Cryptographic Console</p>
+          <h1>WhatsHot PQC Shielding Console</h1>
+          <p className="subtitle">
+            Live SU(3) qutrit shielding, operator-authenticated evaluations, and entropy checks
+            against the production gateway.
+          </p>
+        </div>
+
+        <div className="api-panel">
+          <p className="hint">Production gateway</p>
+          <p className="endpoint mono">{endpoint}</p>
+          <button onClick={fetchShieldEval} disabled={loading}>
+            {loading ? 'Evaluating...' : 'Run shield eval'}
+          </button>
+          <p className="hint">Auto-refresh every {refreshIntervalMs / 1000}s</p>
+        </div>
       </section>
 
-      <form onSubmit={handleSubmit} className="panel">
-        <label htmlFor="asset-id">Asset ID</label>
-        <input
-          id="asset-id"
-          value={assetId}
-          onChange={(event) => setAssetId(event.target.value)}
-          required
-        />
+      <section className="status-grid">
+        <article className="metric-card metric-card--primary">
+          <span>Status</span>
+          <strong>{shieldData?.status || 'Awaiting evaluation'}</strong>
+          <small>Last updated: {lastUpdated || '--'}</small>
+        </article>
 
-        <label htmlFor="action">Action (optional metadata)</label>
-        <input
-          id="action"
-          value={action}
-          onChange={(event) => setAction(event.target.value)}
-        />
+        <article className="metric-card">
+          <span>PQC resistance score</span>
+          <strong>{shieldData?.pqc_resistance_score ?? '--'}</strong>
+          <small>{shieldData?.shield_engine || '--'}</small>
+        </article>
 
-        <button type="submit" disabled={loading}>
-          {loading ? 'Running…' : 'Run telemetry check'}
-        </button>
-      </form>
+        <article className="metric-card">
+          <span>Request hash</span>
+          <strong className="mono metric-break">{shieldData?.request_hash || '--'}</strong>
+        </article>
 
-      {error ? <p className="status error">{error}</p> : null}
+        <article className="metric-card">
+          <span>Entropy verification</span>
+          <strong>{shieldData?.details?.entropy_verification ?? '--'}</strong>
+          <small>{shieldData?.details?.mitigation_target || '--'}</small>
+        </article>
 
-      {responseData ? (
-        <section className="panel" aria-live="polite">
-          <h2>Response</h2>
-          <pre>{JSON.stringify(responseData, null, 2)}</pre>
-        </section>
-      ) : null}
+        <article className="metric-card">
+          <span>Client</span>
+          <strong>{shieldData?.client_name ?? '--'}</strong>
+          <small>Tier: {shieldData?.tier || '--'}</small>
+        </article>
+
+        <article className="metric-card">
+          <span>Asset ID</span>
+          <strong className="mono">{shieldData?.wyoming_asset_id ?? '--'}</strong>
+          <small>{shieldData?.timestamp_utc || '--'}</small>
+        </article>
+      </section>
+
+      <section className="response-panel">
+        <div className="response-panel__heading">
+          <h2>Gateway response</h2>
+          <p>Calling <span className="mono">/v1/pqc/proxy-eval</span> on the live gateway.</p>
+        </div>
+        <pre>{shieldData ? JSON.stringify(shieldData, null, 2) : 'Waiting for response...'}</pre>
+      </section>
+
+      {error ? <p className="error-banner">{error}</p> : null}
     </main>
   )
 }
