@@ -1,8 +1,8 @@
-// In dev the Vite proxy handles /api → backend (avoids CORS during development).
+// In local development / preview we avoid browser CORS by routing /api through Vite's proxy.
 // In production the static site calls the backend directly via VITE_API_BASE_URL.
-const apiBaseUrl = import.meta.env.DEV
-  ? '/api'
-  : (import.meta.env.VITE_API_BASE_URL || 'https://whatshot-qtsc-core.onrender.com').replace(/\/$/, '')
+const isLocalOrigin = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || (isLocalOrigin ? '/api' : 'https://whatshot-qtsc-core.onrender.com'))
+  .replace(/\/$/, '')
 
 export async function submitTernaryCheck(payload) {
   // Calls the public endpoint — no API key sent from the browser.

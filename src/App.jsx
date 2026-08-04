@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import './App.css'
 import { submitTernaryCheck } from './api/qtsc'
 
@@ -9,6 +9,11 @@ function App() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
+  const endpoint = useMemo(() => {
+    const base = import.meta.env.VITE_API_BASE_URL || 'https://whatshot-qtsc-core.onrender.com'
+    return base.replace(/\/$/, '')
+  }, [])
+
   async function handleSubmit(event) {
     event.preventDefault()
     setError('')
@@ -17,12 +22,12 @@ function App() {
 
     try {
       const data = await submitTernaryCheck({
-        asset_id: assetId,
-        ...(action ? { metadata: { action } } : {}),
+        asset_id: assetId.trim() || 'DA-000000992',
+        ...(action.trim() ? { metadata: { action: action.trim() } } : {}),
       })
       setResponseData(data)
     } catch (requestError) {
-      setError(requestError.message)
+      setError(requestError instanceof Error ? requestError.message : 'Unknown error')
     } finally {
       setLoading(false)
     }
@@ -32,8 +37,14 @@ function App() {
     <main className="app">
       <h1>imqbd.org QTSC Gateway</h1>
       <p className="subtitle">
-        Connect to the verified telemetry backend and run a live ternary check.
+        The frontend now uses a single, dependency-light React render path and calls the verified
+        telemetry backend directly.
       </p>
+
+      <section className="panel panel--summary">
+        <p className="eyebrow">Endpoint</p>
+        <p className="endpoint">{endpoint}</p>
+      </section>
 
       <form onSubmit={handleSubmit} className="panel">
         <label htmlFor="asset-id">Asset ID</label>
@@ -59,7 +70,7 @@ function App() {
       {error ? <p className="status error">{error}</p> : null}
 
       {responseData ? (
-        <section className="panel">
+        <section className="panel" aria-live="polite">
           <h2>Response</h2>
           <pre>{JSON.stringify(responseData, null, 2)}</pre>
         </section>
