@@ -116,27 +116,40 @@ export function computePulseEconomics({
   profile,
   feeTier,
   slippageSensitivity = 1.0,
+  liveFeed = null,
 }) {
   const activeCapitalUsd = totalCapitalUsd * (activeAllocationPct / 100)
   const reserveCapitalUsd = totalCapitalUsd - activeCapitalUsd
 
   // Effective per-pulse tranche size scales with active sleeve, capped by realistic
-  // cross-venue L2 liquidity depth (~$250k max single-pulse sweep across BTC/ETH/WETH).
-  // Turnover ~20x active sleeve across 4-hr Tokyo-Ashburn window -> tranche ~ 1.25% of active sleeve.
+  // cross-venue L2 liquidity depth (~$250k max single-pulse sweep, or live OKX top-5 depth).
+  const liveMaxDepthUsd =
+    liveFeed && liveFeed.top5DepthUsd > 0
+      ? Math.max(25000, Math.min(500000, liveFeed.top5DepthUsd * 0.5))
+      : 250000
   const rawTrancheUsd = activeCapitalUsd * 0.015
-  const effectiveTrancheUsd = Math.min(250000, Math.max(5000, rawTrancheUsd))
+  const effectiveTrancheUsd = Math.min(liveMaxDepthUsd, Math.max(5000, rawTrancheUsd))
 
-  // Reference depth at which impact is minimal: $25,000 (Institutional SMA baseline)
-  const refDepthUsd = 25000
+  // Reference depth scales with live OKX top-5 order-book depth when active
+  const refDepthUsd =
+    liveFeed && liveFeed.top5DepthUsd > 0
+      ? Math.max(15000, Math.min(100000, liveFeed.top5DepthUsd * 0.1))
+      : 25000
   const depthRatio = effectiveTrancheUsd / refDepthUsd
-  // Square-root market impact model: 0.45 bps at $25k, ~1.42 bps at $250k
+  // Square-root market impact model: 0.45 bps at refDepth
   const marketImpactBps = 0.45 * Math.sqrt(depthRatio) * slippageSensitivity
 
   // Effective fee hurdle: base L2 pool fee (1.0 bps) + cross-venue fee tier amortized
-  // Note: for pure RF lead-lag on DEX/CEX, VIP Prime = 1.0-2.5 bps; Institutional stress = 5-15 bps
   const effectiveFeeBps = feeTier.combinedFeeBps * 0.25 + 0.5
 
-  const capturedGrossBps = profile.avgGrossBps * profile.maeCaptureRatio
+  // When live OKX spread is streaming, modulate cross-venue dislocation bps gently
+  // around the profile's historical baseline using live top-of-book spread
+  const liveSpreadAdjBps =
+    liveFeed && Number.isFinite(liveFeed.spreadBps)
+      ? Math.min(1.5, Math.max(-0.6, (liveFeed.spreadBps - 0.15) * 0.5))
+      : 0
+  const capturedGrossBps =
+    (profile.avgGrossBps + liveSpreadAdjBps) * profile.maeCaptureRatio
   const netEdgeBps = capturedGrossBps - marketImpactBps - effectiveFeeBps
 
   const pulsesPerSession = 7200
@@ -148,7 +161,7 @@ export function computePulseEconomics({
     effectiveTrancheUsd * ((marketImpactBps + effectiveFeeBps) / 10000) + profile.gasFeeUsd
 
   const expectedNetPerFillUsd = grossPerFillUsd - costPerFillUsd
-  const capacityUtilizationPct = Math.min(100, (rawTrancheUsd / 250000) * 100)
+  const capacityUtilizationPct = Math.min(100, (rawTrancheUsd / liveMaxDepthUsd) * 100)
 
   return {
     activeCapitalUsd,
@@ -162,6 +175,7 @@ export function computePulseEconomics({
     abortsPerDay,
     expectedNetPerFillUsd,
     capacityUtilizationPct,
+    liveMaxDepthUsd,
   }
 }
 
@@ -173,6 +187,7 @@ export function runInstitutionalSimulation({
   horizonDays = 365,
   slippageSensitivity = 1.0,
   reserveYieldApy = 4.25,
+  liveFeed = null,
 }) {
   const profile = LATENCY_PROFILES.find((p) => p.id === profileId) || LATENCY_PROFILES[0]
   const feeTier = FEE_TIERS.find((f) => f.id === feeTierId) || FEE_TIERS[0]
@@ -183,6 +198,7 @@ export function runInstitutionalSimulation({
     profile,
     feeTier,
     slippageSensitivity,
+    liveFeed,
   })
 
   const seed =
@@ -288,6 +304,7 @@ export function runInstitutionalSimulation({
       profile,
       feeTier,
       slippageSensitivity,
+      liveFeed,
     })
     const estDailyHft = cEcon.expectedFillsPerDay * cEcon.expectedNetPerFillUsd
     const estDailyReserve = cEcon.reserveCapitalUsd * dailyBenchmarkRate
@@ -309,6 +326,7 @@ export function runInstitutionalSimulation({
       profile: p,
       feeTier,
       slippageSensitivity,
+      liveFeed,
     })
     const estDailyHft = pEcon.expectedFillsPerDay * pEcon.expectedNetPerFillUsd
     const estDailyReserve = pEcon.reserveCapitalUsd * dailyBenchmarkRate

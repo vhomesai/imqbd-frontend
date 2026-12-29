@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { subscribeOkxOrderBook } from '../api/okxPublic'
 import {
   FEE_TIERS,
   HORIZON_OPTIONS,
@@ -29,6 +30,24 @@ export default function HftSimulationView() {
   const [feeTierId, setFeeTierId] = useState('VIP_PRIME_5BPS')
   const [horizonDays, setHorizonDays] = useState(365)
   const [slippageSensitivity, setSlippageSensitivity] = useState(1.0)
+  const [useLiveOkx, setUseLiveOkx] = useState(true)
+  const [okxInstId, setOkxInstId] = useState('BTC-USDT')
+  const [okxSnapshot, setOkxSnapshot] = useState(null)
+  const [okxStatus, setOkxStatus] = useState('connecting')
+
+  useEffect(() => {
+    if (!useLiveOkx) {
+      setOkxStatus('paused')
+      setOkxSnapshot(null)
+      return undefined
+    }
+    return subscribeOkxOrderBook(okxInstId, {
+      onUpdate: setOkxSnapshot,
+      onStatus: setOkxStatus,
+    })
+  }, [useLiveOkx, okxInstId])
+
+  const liveFeed = useLiveOkx ? okxSnapshot : null
 
   const sim = useMemo(
     () =>
@@ -39,8 +58,17 @@ export default function HftSimulationView() {
         feeTierId,
         horizonDays,
         slippageSensitivity,
+        liveFeed,
       }),
-    [totalCapitalUsd, activeAllocationPct, profileId, feeTierId, horizonDays, slippageSensitivity],
+    [
+      totalCapitalUsd,
+      activeAllocationPct,
+      profileId,
+      feeTierId,
+      horizonDays,
+      slippageSensitivity,
+      liveFeed,
+    ],
   )
 
   function handleExportTearSheet() {
@@ -93,6 +121,72 @@ export default function HftSimulationView() {
           </p>
           <button type="button" onClick={handleExportTearSheet}>
             Export Tear Sheet (JSON)
+          </button>
+        </div>
+      </section>
+
+      <section className="okx-feed-bar panel-box">
+        <div className="okx-feed-bar__left">
+          <span
+            className={`status-dot ${
+              okxStatus === 'live' || okxStatus === 'fallback'
+                ? 'status-dot--live'
+                : 'status-dot--idle'
+            }`}
+          />
+          <div>
+            <strong>OKX Public L2 Order Book (Zero-Key)</strong>
+            <span className="muted mono okx-status-label">
+              {okxStatus === 'live'
+                ? 'LIVE WS'
+                : okxStatus === 'fallback'
+                  ? 'LIVE REST'
+                  : okxStatus === 'paused'
+                    ? 'PAUSED'
+                    : okxStatus === 'error'
+                      ? 'OFFLINE (BASELINE)'
+                      : 'CONNECTING...'}
+            </span>
+          </div>
+        </div>
+
+        <div className="okx-feed-bar__metrics mono">
+          <span>
+            Mid:{' '}
+            <strong>
+              {okxSnapshot ? fmtUsd(okxSnapshot.midPrice, 2) : '--'}
+            </strong>
+          </span>
+          <span>
+            Spread:{' '}
+            <strong>
+              {okxSnapshot ? `${okxSnapshot.spreadBps.toFixed(3)} bps` : '--'}
+            </strong>
+          </span>
+          <span>
+            Top-5 Depth:{' '}
+            <strong>
+              {okxSnapshot ? fmtCompactUsd(okxSnapshot.top5DepthUsd) : '--'}
+            </strong>
+          </span>
+        </div>
+
+        <div className="okx-feed-bar__controls">
+          <select
+            aria-label="OKX Instrument"
+            value={okxInstId}
+            onChange={(e) => setOkxInstId(e.target.value)}
+            disabled={!useLiveOkx}
+          >
+            <option value="BTC-USDT">BTC-USDT</option>
+            <option value="ETH-USDT">ETH-USDT</option>
+          </select>
+          <button
+            type="button"
+            className={`chip-btn ${useLiveOkx ? 'chip-btn--active' : ''}`}
+            onClick={() => setUseLiveOkx((v) => !v)}
+          >
+            {useLiveOkx ? 'Live Feed: ON' : 'Live Feed: OFF'}
           </button>
         </div>
       </section>
