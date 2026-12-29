@@ -358,9 +358,28 @@
   background: #22d3ee;
 }
 
+.legend-dot--static {
+  background: #a78bfa;
+  margin-left: 8px;
+}
+
 .legend-dot--bench {
   background: #94a3b8;
   margin-left: 8px;
+}
+
+.reinvest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.api-panel .secondary-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-h);
 }
 
 .equity-svg {

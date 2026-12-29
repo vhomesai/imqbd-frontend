@@ -8,7 +8,7 @@ function formatCurrency(val) {
   }).format(val)
 }
 
-export default function EquityChart({ series, startingCapital }) {
+export default function EquityChart({ series, startingCapital, showUncompounded = false }) {
   const [hoverIndex, setHoverIndex] = useState(null)
 
   if (!series || series.length === 0) return null
@@ -19,7 +19,11 @@ export default function EquityChart({ series, startingCapital }) {
   const innerW = width - pad.left - pad.right
   const innerH = height - pad.top - pad.bottom
 
-  const allValues = series.flatMap((d) => [d.equity, d.benchmarkEquity])
+  const allValues = series.flatMap((d) =>
+    showUncompounded && d.uncompoundedEquity !== undefined
+      ? [d.equity, d.uncompoundedEquity, d.benchmarkEquity]
+      : [d.equity, d.benchmarkEquity],
+  )
   const minVal = Math.min(startingCapital * 0.98, ...allValues)
   const maxVal = Math.max(startingCapital * 1.02, ...allValues)
   const span = Math.max(1, maxVal - minVal)
@@ -31,6 +35,16 @@ export default function EquityChart({ series, startingCapital }) {
   const equityPath = series
     .map((d, i) => `${i === 0 ? 'M' : 'L'} ${xFor(i).toFixed(1)} ${yFor(d.equity).toFixed(1)}`)
     .join(' ')
+
+  const uncompoundedPath =
+    showUncompounded && series[0]?.uncompoundedEquity !== undefined
+      ? series
+          .map(
+            (d, i) =>
+              `${i === 0 ? 'M' : 'L'} ${xFor(i).toFixed(1)} ${yFor(d.uncompoundedEquity).toFixed(1)}`,
+          )
+          .join(' ')
+      : ''
 
   const benchmarkPath = series
     .map(
@@ -60,7 +74,13 @@ export default function EquityChart({ series, startingCapital }) {
       <div className="chart-legend">
         <div className="chart-legend__items">
           <span className="legend-dot legend-dot--strategy" />
-          <span>Fourth State RF HFT</span>
+          <span>{showUncompounded ? 'Compounded (Auto-Reinvest)' : 'Fourth State RF HFT'}</span>
+          {uncompoundedPath ? (
+            <>
+              <span className="legend-dot legend-dot--static" />
+              <span>Static Tranche (No Reinvest)</span>
+            </>
+          ) : null}
           <span className="legend-dot legend-dot--bench" />
           <span>T-Bill Benchmark (4.25% APY)</span>
         </div>
@@ -122,6 +142,15 @@ export default function EquityChart({ series, startingCapital }) {
           strokeWidth="1.75"
           strokeDasharray="5 4"
         />
+        {uncompoundedPath ? (
+          <path
+            d={uncompoundedPath}
+            fill="none"
+            stroke="#a78bfa"
+            strokeWidth="1.85"
+            strokeDasharray="4 4"
+          />
+        ) : null}
         <path d={equityPath} fill="none" stroke="#22d3ee" strokeWidth="2.5" />
 
         <line

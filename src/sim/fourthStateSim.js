@@ -187,12 +187,13 @@ export function runInstitutionalSimulation({
   horizonDays = 365,
   slippageSensitivity = 1.0,
   reserveYieldApy = 4.25,
+  autoReinvest = true,
   liveFeed = null,
 }) {
   const profile = LATENCY_PROFILES.find((p) => p.id === profileId) || LATENCY_PROFILES[0]
   const feeTier = FEE_TIERS.find((f) => f.id === feeTierId) || FEE_TIERS[0]
 
-  const econ = computePulseEconomics({
+  const baseEcon = computePulseEconomics({
     totalCapitalUsd,
     activeAllocationPct,
     profile,
@@ -211,6 +212,7 @@ export function runInstitutionalSimulation({
 
   const dailySeries = []
   let equity = totalCapitalUsd
+  let uncompoundedEquity = totalCapitalUsd
   let benchmarkEquity = totalCapitalUsd
   let peakEquity = totalCapitalUsd
   let maxDrawdownPct = 0
@@ -221,6 +223,7 @@ export function runInstitutionalSimulation({
   let totalReserveYield = 0
   let totalGasPaid = 0
   let totalVolumeUsd = 0
+  let endingEcon = baseEcon
 
   const dailyBenchmarkRate = reserveYieldApy / 100 / 365
   const dailyReturns = []
@@ -234,15 +237,40 @@ export function runInstitutionalSimulation({
 
     // Occasional liquidity/adverse-selection or leg-unwind day (5% chance per day)
     const isAdverseDay = rng() < 0.05
-    const adverseDragUsd = isAdverseDay
-      ? econ.activeCapitalUsd * (0.012 + rng() * 0.025) * (profile.deltaMs >= 2 ? 1.0 : 1.4)
+    const adverseRatio = isAdverseDay
+      ? (0.012 + rng() * 0.025) * (profile.deltaMs >= 2 ? 1.0 : 1.4)
       : 0
 
-    const dayFills = Math.max(0, Math.round(econ.expectedFillsPerDay * (0.85 + rng() * 0.3)))
-    const dayHftRaw = dayFills * econ.expectedNetPerFillUsd * oppMultiplier - adverseDragUsd
-    const dayReserveYield = econ.reserveCapitalUsd * dailyBenchmarkRate
+    const fillJitter = 0.85 + rng() * 0.3
+
+    // When autoReinvest is ON, daily net profits compound into both the active HFT
+    // sleeve (scaling tranche size up to the L2 depth cap) and the Treasury Reserve.
+    const dayEcon = autoReinvest
+      ? computePulseEconomics({
+          totalCapitalUsd: Math.max(totalCapitalUsd * 0.25, equity),
+          activeAllocationPct,
+          profile,
+          feeTier,
+          slippageSensitivity,
+          liveFeed,
+        })
+      : baseEcon
+    endingEcon = dayEcon
+
+    const dayFills = Math.max(0, Math.round(dayEcon.expectedFillsPerDay * fillJitter))
+    const adverseDragUsd = dayEcon.activeCapitalUsd * adverseRatio
+    const dayHftRaw = dayFills * dayEcon.expectedNetPerFillUsd * oppMultiplier - adverseDragUsd
+    const dayReserveYield = dayEcon.reserveCapitalUsd * dailyBenchmarkRate
     const dayTotalPnl = dayHftRaw + dayReserveYield
     const dayGas = dayFills * profile.gasFeeUsd
+
+    // Parallel static (non-reinvested) baseline for direct comparison
+    const staticFills = Math.max(0, Math.round(baseEcon.expectedFillsPerDay * fillJitter))
+    const staticHftRaw =
+      staticFills * baseEcon.expectedNetPerFillUsd * oppMultiplier -
+      baseEcon.activeCapitalUsd * adverseRatio
+    const staticReserveYield = baseEcon.reserveCapitalUsd * dailyBenchmarkRate
+    uncompoundedEquity += staticHftRaw + staticReserveYield
 
     const prevEquity = equity
     equity += dayTotalPnl
@@ -265,11 +293,12 @@ export function runInstitutionalSimulation({
     totalHftNetPnl += dayHftRaw
     totalReserveYield += dayReserveYield
     totalGasPaid += dayGas
-    totalVolumeUsd += dayFills * econ.effectiveTrancheUsd
+    totalVolumeUsd += dayFills * dayEcon.effectiveTrancheUsd
 
     dailySeries.push({
       day,
       equity: Math.round(equity * 100) / 100,
+      uncompoundedEquity: Math.round(uncompoundedEquity * 100) / 100,
       benchmarkEquity: Math.round(benchmarkEquity * 100) / 100,
       dailyPnl: Math.round(dayTotalPnl * 100) / 100,
       drawdownPct: Math.round(ddPct * 1000) / 1000,
@@ -351,10 +380,18 @@ export function runInstitutionalSimulation({
       horizonDays,
       slippageSensitivity,
       reserveYieldApy,
+      autoReinvest,
     },
-    economics: econ,
+    economics: {
+      ...baseEcon,
+      endingTrancheUsd: endingEcon.effectiveTrancheUsd,
+      endingActiveCapitalUsd: endingEcon.activeCapitalUsd,
+      endingReserveCapitalUsd: endingEcon.reserveCapitalUsd,
+    },
     summary: {
       endingEquityUsd: Math.round(equity * 100) / 100,
+      uncompoundedEndingUsd: Math.round(uncompoundedEquity * 100) / 100,
+      reinvestmentUpliftUsd: Math.round((equity - uncompoundedEquity) * 100) / 100,
       benchmarkEndingUsd: Math.round(benchmarkEquity * 100) / 100,
       netProfitUsd: Math.round(netProfitUsd * 100) / 100,
       totalReturnPct: Math.round(totalReturnPct * 100) / 100,

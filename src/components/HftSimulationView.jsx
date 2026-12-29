@@ -30,10 +30,19 @@ export default function HftSimulationView() {
   const [feeTierId, setFeeTierId] = useState('VIP_PRIME_5BPS')
   const [horizonDays, setHorizonDays] = useState(365)
   const [slippageSensitivity, setSlippageSensitivity] = useState(1.0)
+  const [autoReinvest, setAutoReinvest] = useState(true)
   const [useLiveOkx, setUseLiveOkx] = useState(true)
   const [okxInstId, setOkxInstId] = useState('BTC-USDT')
   const [okxSnapshot, setOkxSnapshot] = useState(null)
   const [okxStatus, setOkxStatus] = useState('connecting')
+
+  function applyOptimizedPreset() {
+    setProfileId('P1_PLUS_4MS')
+    setFeeTierId('VIP_MM_2_5BPS')
+    setActiveAllocationPct(50)
+    setSlippageSensitivity(1.0)
+    setAutoReinvest(true)
+  }
 
   useEffect(() => {
     if (!useLiveOkx) {
@@ -58,6 +67,7 @@ export default function HftSimulationView() {
         feeTierId,
         horizonDays,
         slippageSensitivity,
+        autoReinvest,
         liveFeed,
       }),
     [
@@ -67,6 +77,7 @@ export default function HftSimulationView() {
       feeTierId,
       horizonDays,
       slippageSensitivity,
+      autoReinvest,
       liveFeed,
     ],
   )
@@ -119,7 +130,10 @@ export default function HftSimulationView() {
               {summary.totalReturnPct.toFixed(1)}%)
             </strong>
           </p>
-          <button type="button" onClick={handleExportTearSheet}>
+          <button type="button" onClick={applyOptimizedPreset}>
+            Load Optimized Capture + Reinvest
+          </button>
+          <button type="button" className="secondary-btn" onClick={handleExportTearSheet}>
             Export Tear Sheet (JSON)
           </button>
         </div>
@@ -295,12 +309,21 @@ export default function HftSimulationView() {
             value={slippageSensitivity}
             onChange={(e) => setSlippageSensitivity(Number(e.target.value))}
           />
-          <small className="muted">
-            Net edge after impact & fees:{' '}
-            <strong className={economics.netEdgeBps >= 0 ? 'pos' : 'neg'}>
-              {economics.netEdgeBps.toFixed(2)} bps/fill
-            </strong>
-          </small>
+          <div className="reinvest-row">
+            <button
+              type="button"
+              className={`chip-btn ${autoReinvest ? 'chip-btn--active' : ''}`}
+              onClick={() => setAutoReinvest((v) => !v)}
+            >
+              Auto-Reinvest: {autoReinvest ? 'ON' : 'OFF'}
+            </button>
+            <small className="muted">
+              Edge:{' '}
+              <strong className={economics.netEdgeBps >= 0 ? 'pos' : 'neg'}>
+                {economics.netEdgeBps.toFixed(2)} bps/fill
+              </strong>
+            </small>
+          </div>
         </div>
       </section>
 
@@ -311,15 +334,22 @@ export default function HftSimulationView() {
             {summary.annualizedReturnPct >= 0 ? '+' : ''}
             {summary.annualizedReturnPct.toFixed(1)}%
           </strong>
-          <small>vs 4.25% T-Bill benchmark</small>
+          <small>
+            {autoReinvest && summary.reinvestmentUpliftUsd > 0
+              ? `Reinvest uplift: +${fmtCompactUsd(summary.reinvestmentUpliftUsd)}`
+              : 'vs 4.25% T-Bill benchmark'}
+          </small>
         </article>
 
         <article className="metric-card">
-          <span>Sharpe / Sortino Ratio</span>
+          <span>Tranche Scaling (Day 1 → End)</span>
           <strong className="mono">
-            {summary.sharpeRatio.toFixed(2)} / {summary.sortinoRatio.toFixed(2)}
+            {fmtCompactUsd(economics.effectiveTrancheUsd)} →{' '}
+            {fmtCompactUsd(economics.endingTrancheUsd)}
           </strong>
-          <small>Annualized risk-adjusted</small>
+          <small>
+            Sharpe {summary.sharpeRatio.toFixed(2)} | Sortino {summary.sortinoRatio.toFixed(2)}
+          </small>
         </article>
 
         <article className="metric-card">
@@ -343,7 +373,11 @@ export default function HftSimulationView() {
             {fmtUsd(summary.totalReserveYieldUsd)}
           </p>
         </div>
-        <EquityChart series={sim.dailySeries} startingCapital={totalCapitalUsd} />
+        <EquityChart
+          series={sim.dailySeries}
+          startingCapital={totalCapitalUsd}
+          showUncompounded={autoReinvest}
+        />
       </section>
 
       <section className="two-col-grid">
