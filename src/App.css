@@ -376,6 +376,12 @@
   flex-wrap: wrap;
 }
 
+.license-grid {
+  display: grid;
+  grid-template-columns: 1fr 84px;
+  gap: 8px;
+}
+
 .api-panel .secondary-btn {
   background: transparent;
   border: 1px solid var(--border);

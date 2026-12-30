@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { subscribeOkxOrderBook } from '../api/okxPublic'
 import {
+  REAL_BASE_HFT_RUNS,
+  REAL_FOURTH_STATE_SESSION_SUMMARY,
+} from '../data/realAlgoRuns'
+import {
   FEE_TIERS,
   HORIZON_OPTIONS,
   LATENCY_PROFILES,
@@ -25,18 +29,21 @@ function fmtCompactUsd(val) {
 
 export default function HftSimulationView() {
   const [totalCapitalUsd, setTotalCapitalUsd] = useState(5000000)
-  const [activeAllocationPct, setActiveAllocationPct] = useState(40)
+  const [activeAllocationPct, setActiveAllocationPct] = useState(50)
   const [profileId, setProfileId] = useState('P1_PLUS_4MS')
-  const [feeTierId, setFeeTierId] = useState('VIP_PRIME_5BPS')
+  const [feeTierId, setFeeTierId] = useState('VIP_MM_2_5BPS')
   const [horizonDays, setHorizonDays] = useState(365)
   const [slippageSensitivity, setSlippageSensitivity] = useState(1.0)
   const [autoReinvest, setAutoReinvest] = useState(true)
+  const [monthlyLicenseFeeUsd, setMonthlyLicenseFeeUsd] = useState(15000)
+  const [performanceFeePct, setPerformanceFeePct] = useState(15)
   const [useLiveOkx, setUseLiveOkx] = useState(true)
   const [okxInstId, setOkxInstId] = useState('BTC-USDT')
   const [okxSnapshot, setOkxSnapshot] = useState(null)
   const [okxStatus, setOkxStatus] = useState('connecting')
+  const [livePulses, setLivePulses] = useState([])
 
-  function applyOptimizedPreset() {
+  function applyOptimalCustomerPreset() {
     setProfileId('P1_PLUS_4MS')
     setFeeTierId('VIP_MM_2_5BPS')
     setActiveAllocationPct(50)
@@ -51,7 +58,20 @@ export default function HftSimulationView() {
       return undefined
     }
     return subscribeOkxOrderBook(okxInstId, {
-      onUpdate: setOkxSnapshot,
+      onUpdate: (snap) => {
+        setOkxSnapshot(snap)
+        setLivePulses((prev) => [
+          {
+            id: `${snap.instId}-${snap.timestampMs}`,
+            time: new Date(snap.timestampMs).toLocaleTimeString(),
+            instId: snap.instId,
+            midPrice: snap.midPrice,
+            spreadBps: snap.spreadBps,
+            top5DepthUsd: snap.top5DepthUsd,
+          },
+          ...prev.slice(0, 4),
+        ])
+      },
       onStatus: setOkxStatus,
     })
   }, [useLiveOkx, okxInstId])
@@ -68,6 +88,8 @@ export default function HftSimulationView() {
         horizonDays,
         slippageSensitivity,
         autoReinvest,
+        monthlyLicenseFeeUsd,
+        performanceFeePct,
         liveFeed,
       }),
     [
@@ -78,6 +100,8 @@ export default function HftSimulationView() {
       horizonDays,
       slippageSensitivity,
       autoReinvest,
+      monthlyLicenseFeeUsd,
+      performanceFeePct,
       liveFeed,
     ],
   )
@@ -86,55 +110,58 @@ export default function HftSimulationView() {
     const payload = {
       generated_utc: new Date().toISOString(),
       platform: 'IMQbd.org / Fourth State Communications',
+      mode: 'CUSTOMER_ALGO_LICENSING_5M_MANAGED_CAPITAL',
       model: 'Ionospheric RF Cross-Market Lead-Lag (TY3 <-> DC2 / Base L2)',
-      disclosure: 'HYPOTHETICAL_SIMULATION_FOR_INSTITUTIONAL_EVALUATION_ONLY',
+      verified_historical_runs: REAL_BASE_HFT_RUNS,
+      disclosure: 'HYPOTHETICAL_SIMULATION_FOR_CUSTOMER_EVALUATION_ONLY',
       ...sim,
     }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `imqbd_fourth_state_hft_${Math.round(totalCapitalUsd / 1000)}k_${horizonDays}d.json`
+    a.download = `imqbd_customer_algo_sim_${Math.round(totalCapitalUsd / 1000)}k_${horizonDays}d.json`
     a.click()
     URL.revokeObjectURL(url)
   }
 
-  const { summary, economics, inputs } = sim
+  const { summary, economics, customerEconomics, inputs } = sim
 
   return (
     <div className="sim-shell">
       <section className="hero-panel">
         <div>
-          <p className="eyebrow">Institutional Strategy Simulation</p>
-          <h1>Fourth State RF Lead-Lag HFT</h1>
+          <p className="eyebrow">Customer Algorithm Deployment Simulator</p>
+          <h1>Fourth State RF Lead-Lag Algo</h1>
           <p className="subtitle">
-            Capacity-aware {fmtUsd(totalCapitalUsd)} institutional allocation model for the Tokyo
-            (TY3) to Ashburn (DC2 / Base L2) atmospheric RF arbitrage corridor, incorporating L2
-            order-book impact, exchange fee tiers, and Zero-Gas Sentinel preflight protection.
+            Evaluate licensing our flagship atmospheric RF arbitrage algorithm to manage{' '}
+            {fmtUsd(totalCapitalUsd)} of your own proprietary capital for optimal return—combining
+            auto-reinvesting L2 execution, real recorded algo runs, and live OKX market data.
           </p>
           <div className="spec-pills mono">
             <span>RF Link: 35.0 ms vs 53.7 ms Fiber</span>
-            <span>Burst Interface: 150 µs</span>
+            <span>JevCore Preflight: {REAL_FOURTH_STATE_SESSION_SUMMARY.avgJevLatencyUs} µs</span>
             <span>On-Chain Reverts: 0</span>
           </div>
         </div>
 
         <div className="api-panel">
-          <p className="hint">Projected ending value ({horizonDays}d)</p>
-          <p className="hero-kpi mono">{fmtUsd(summary.endingEquityUsd)}</p>
+          <p className="hint">Net customer ending equity ({horizonDays}d, after algo fees)</p>
+          <p className="hero-kpi mono">{fmtUsd(customerEconomics.netCustomerEndingEquityUsd)}</p>
           <p className="hint">
-            Net simulated PnL:{' '}
-            <strong className={summary.netProfitUsd >= 0 ? 'pos' : 'neg'}>
-              {summary.netProfitUsd >= 0 ? '+' : ''}
-              {fmtUsd(summary.netProfitUsd)} ({summary.totalReturnPct >= 0 ? '+' : ''}
-              {summary.totalReturnPct.toFixed(1)}%)
+            Net customer profit:{' '}
+            <strong className={customerEconomics.netCustomerProfitUsd >= 0 ? 'pos' : 'neg'}>
+              {customerEconomics.netCustomerProfitUsd >= 0 ? '+' : ''}
+              {fmtUsd(customerEconomics.netCustomerProfitUsd)} (
+              {customerEconomics.netCustomerReturnPct >= 0 ? '+' : ''}
+              {customerEconomics.netCustomerReturnPct.toFixed(1)}%)
             </strong>
           </p>
-          <button type="button" onClick={applyOptimizedPreset}>
-            Load Optimized Capture + Reinvest
+          <button type="button" onClick={applyOptimalCustomerPreset}>
+            Optimal Capture + Reinvest Preset
           </button>
           <button type="button" className="secondary-btn" onClick={handleExportTearSheet}>
-            Export Tear Sheet (JSON)
+            Export Customer Tear Sheet (JSON)
           </button>
         </div>
       </section>
@@ -166,22 +193,15 @@ export default function HftSimulationView() {
 
         <div className="okx-feed-bar__metrics mono">
           <span>
-            Mid:{' '}
-            <strong>
-              {okxSnapshot ? fmtUsd(okxSnapshot.midPrice, 2) : '--'}
-            </strong>
+            Mid: <strong>{okxSnapshot ? fmtUsd(okxSnapshot.midPrice, 2) : '--'}</strong>
           </span>
           <span>
             Spread:{' '}
-            <strong>
-              {okxSnapshot ? `${okxSnapshot.spreadBps.toFixed(3)} bps` : '--'}
-            </strong>
+            <strong>{okxSnapshot ? `${okxSnapshot.spreadBps.toFixed(3)} bps` : '--'}</strong>
           </span>
           <span>
             Top-5 Depth:{' '}
-            <strong>
-              {okxSnapshot ? fmtCompactUsd(okxSnapshot.top5DepthUsd) : '--'}
-            </strong>
+            <strong>{okxSnapshot ? fmtCompactUsd(okxSnapshot.top5DepthUsd) : '--'}</strong>
           </span>
         </div>
 
@@ -207,7 +227,7 @@ export default function HftSimulationView() {
 
       <section className="sim-controls panel-box">
         <div className="control-group">
-          <label htmlFor="capital-select">Commitment Capital</label>
+          <label htmlFor="capital-select">Customer Managed Capital</label>
           <div className="preset-row">
             {[1000000, 2500000, 5000000, 10000000].map((cap) => (
               <button
@@ -247,8 +267,8 @@ export default function HftSimulationView() {
             onChange={(e) => setActiveAllocationPct(Number(e.target.value))}
           />
           <small className="muted">
-            Effective per-pulse tranche: {fmtUsd(economics.effectiveTrancheUsd)} (capped at $250K
-            L2 depth)
+            Day 1 tranche: {fmtUsd(economics.effectiveTrancheUsd)} (scales to{' '}
+            {fmtUsd(economics.endingTrancheUsd)} via reinvest)
           </small>
         </div>
 
@@ -281,7 +301,40 @@ export default function HftSimulationView() {
         </div>
 
         <div className="control-group">
-          <label>Simulation Horizon</label>
+          <label htmlFor="license-input">
+            Algo License: <span className="mono">{fmtUsd(monthlyLicenseFeeUsd)}/mo</span> +{' '}
+            <span className="mono">{performanceFeePct}%</span> perf
+          </label>
+          <div className="license-grid">
+            <input
+              id="license-input"
+              type="number"
+              min={0}
+              max={100000}
+              step={2500}
+              value={monthlyLicenseFeeUsd}
+              onChange={(e) => setMonthlyLicenseFeeUsd(Math.max(0, Number(e.target.value) || 0))}
+              aria-label="Monthly License Fee USD"
+            />
+            <input
+              type="number"
+              min={0}
+              max={35}
+              step={1}
+              value={performanceFeePct}
+              onChange={(e) =>
+                setPerformanceFeePct(Math.min(35, Math.max(0, Number(e.target.value) || 0)))
+              }
+              aria-label="Performance Fee Percentage"
+            />
+          </div>
+          <small className="muted">
+            Total algo fee ({horizonDays}d): {fmtCompactUsd(customerEconomics.totalAlgoCostUsd)}
+          </small>
+        </div>
+
+        <div className="control-group">
+          <label>Horizon & Reinvestment</label>
           <div className="preset-row">
             {HORIZON_OPTIONS.map((h) => (
               <button
@@ -294,21 +347,6 @@ export default function HftSimulationView() {
               </button>
             ))}
           </div>
-        </div>
-
-        <div className="control-group">
-          <label htmlFor="slippage-slider">
-            L2 Book-Impact Stress: <span className="mono">{slippageSensitivity.toFixed(1)}x</span>
-          </label>
-          <input
-            id="slippage-slider"
-            type="range"
-            min={0.5}
-            max={2.5}
-            step={0.25}
-            value={slippageSensitivity}
-            onChange={(e) => setSlippageSensitivity(Number(e.target.value))}
-          />
           <div className="reinvest-row">
             <button
               type="button"
@@ -329,15 +367,24 @@ export default function HftSimulationView() {
 
       <section className="kpi-strip">
         <article className="metric-card">
-          <span>Annualized Return (CAGR)</span>
+          <span>Gross Algo Return (Pre-Fee)</span>
           <strong className={`mono ${summary.annualizedReturnPct >= 0 ? 'pos' : 'neg'}`}>
             {summary.annualizedReturnPct >= 0 ? '+' : ''}
             {summary.annualizedReturnPct.toFixed(1)}%
           </strong>
+          <small>Gross PnL: {fmtCompactUsd(customerEconomics.grossAlgoPnlUsd)}</small>
+        </article>
+
+        <article className="metric-card">
+          <span>Customer License ROI & Payback</span>
+          <strong className="mono pos">
+            {customerEconomics.licenseRoiMultiple.toFixed(1)}x ROI
+          </strong>
           <small>
-            {autoReinvest && summary.reinvestmentUpliftUsd > 0
-              ? `Reinvest uplift: +${fmtCompactUsd(summary.reinvestmentUpliftUsd)}`
-              : 'vs 4.25% T-Bill benchmark'}
+            Base license payback:{' '}
+            {customerEconomics.paybackDays > 0
+              ? `${customerEconomics.paybackDays.toFixed(1)} days`
+              : '--'}
           </small>
         </article>
 
@@ -348,29 +395,25 @@ export default function HftSimulationView() {
             {fmtCompactUsd(economics.endingTrancheUsd)}
           </strong>
           <small>
-            Sharpe {summary.sharpeRatio.toFixed(2)} | Sortino {summary.sortinoRatio.toFixed(2)}
+            Max DD -{summary.maxDrawdownPct.toFixed(2)}% | Win {summary.winDayRatePct.toFixed(1)}%
           </small>
-        </article>
-
-        <article className="metric-card">
-          <span>Max Drawdown</span>
-          <strong className="mono">-{summary.maxDrawdownPct.toFixed(2)}%</strong>
-          <small>Win-day rate: {summary.winDayRatePct.toFixed(1)}%</small>
         </article>
 
         <article className="metric-card">
           <span>Zero-Gas Revert Protection</span>
           <strong className="mono pos">{summary.revertsOnChain} Reverts</strong>
-          <small>Gas paid on wins: {fmtUsd(summary.totalGasPaidUsd)}</small>
+          <small>
+            Sharpe {summary.sharpeRatio.toFixed(2)} | Gas {fmtUsd(summary.totalGasPaidUsd)}
+          </small>
         </article>
       </section>
 
       <section className="panel-box">
         <div className="response-panel__heading">
-          <h2>Simulated Equity Curve vs. Risk-Free Reserve</h2>
+          <h2>Managed Capital Equity Curve vs. Risk-Free Reserve</h2>
           <p className="mono">
-            Active HFT PnL: {fmtUsd(summary.totalHftNetPnlUsd)} | Reserve Yield:{' '}
-            {fmtUsd(summary.totalReserveYieldUsd)}
+            Reinvest Uplift: +{fmtCompactUsd(summary.reinvestmentUpliftUsd)} | Algo Cost:{' '}
+            {fmtCompactUsd(customerEconomics.totalAlgoCostUsd)}
           </p>
         </div>
         <EquityChart
@@ -382,10 +425,80 @@ export default function HftSimulationView() {
 
       <section className="two-col-grid">
         <article className="panel-box">
+          <h2>Verified Real Algo Runs (Base L2 Telemetry)</h2>
+          <p className="muted">
+            Recorded JevCore preflight & private-builder cycles ({REAL_FOURTH_STATE_SESSION_SUMMARY.fillsAtPlus4Ms}/
+            {REAL_FOURTH_STATE_SESSION_SUMMARY.actionablePulses} fills at +4ms RF, 0 reverts).
+          </p>
+          <table className="data-table mono">
+            <thead>
+              <tr>
+                <th>Cycle</th>
+                <th>Pair</th>
+                <th>Div (bps)</th>
+                <th>Net</th>
+                <th>Builder</th>
+              </tr>
+            </thead>
+            <tbody>
+              {REAL_BASE_HFT_RUNS.map((run) => (
+                <tr key={run.cycleId}>
+                  <td>{run.cycleId.slice(-4)}</td>
+                  <td>{run.pair}</td>
+                  <td>{run.divergenceBps.toFixed(1)}</td>
+                  <td className="pos">+{fmtUsd(run.netProfitUsd, 2)}</td>
+                  <td>{run.builder}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </article>
+
+        <article className="panel-box">
+          <h2>Live OKX Market Pulses & Capacity</h2>
+          <p className="muted">
+            Real-time OKX top-5 L2 snapshots feeding current tranche sizing (
+            {fmtCompactUsd(economics.effectiveTrancheUsd)}) and spread edge.
+          </p>
+          <table className="data-table mono">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Pair</th>
+                <th>Mid</th>
+                <th>Spread</th>
+                <th>Depth</th>
+              </tr>
+            </thead>
+            <tbody>
+              {livePulses.length > 0 ? (
+                livePulses.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.time}</td>
+                    <td>{p.instId}</td>
+                    <td>{fmtUsd(p.midPrice, 2)}</td>
+                    <td>{p.spreadBps.toFixed(3)} bps</td>
+                    <td>{fmtCompactUsd(p.top5DepthUsd)}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    Waiting for live OKX L2 order-book tick...
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </article>
+      </section>
+
+      <section className="two-col-grid">
+        <article className="panel-box">
           <h2>Latency Sensitivity ({horizonDays}D)</h2>
           <p className="muted">
-            Impact of Fourth State atmospheric RF speed advantage at {fmtCompactUsd(totalCapitalUsd)}{' '}
-            commitment.
+            Impact of Fourth State atmospheric RF speed advantage on {fmtCompactUsd(totalCapitalUsd)}{' '}
+            managed capital.
           </p>
           <table className="data-table mono">
             <thead>
@@ -393,7 +506,7 @@ export default function HftSimulationView() {
                 <th>Profile</th>
                 <th>Fill %</th>
                 <th>Net bps</th>
-                <th>Proj. PnL</th>
+                <th>Gross PnL</th>
               </tr>
             </thead>
             <tbody>
@@ -416,13 +529,13 @@ export default function HftSimulationView() {
         <article className="panel-box">
           <h2>Order-Book Capacity Curve</h2>
           <p className="muted">
-            Square-root L2 market impact caps per-pulse sweep at $250K, preserving edge as total
-            AUM scales.
+            Square-root L2 market impact caps per-pulse sweep at $250K, preserving edge as managed
+            capital scales.
           </p>
           <table className="data-table mono">
             <thead>
               <tr>
-                <th>AUM</th>
+                <th>Capital</th>
                 <th>Tranche</th>
                 <th>Impact</th>
                 <th>Ann. Yield</th>
@@ -445,13 +558,11 @@ export default function HftSimulationView() {
       </section>
 
       <section className="disclosure-box">
-        <strong>Hypothetical Simulation & Methodology Disclosure:</strong> Figures shown above are
-        deterministic, capacity-constrained simulations for institutional evaluation only and do not
-        represent audited live fund returns or a guarantee of future performance. Underlying
-        parameters derive from the Fourth State Communications Tokyo (TY3) ↔ Ashburn (DC2 / Base
-        L2) RF Lead-Lag model (7,200 actionable pulses/session, $0.0018 Base L2 gas, off-chain
-        preflight revert prevention) combined with 4S-ARB-001 empirical L2 depth and public fee-tier
-        schedules.
+        <strong>Customer Evaluation & Methodology Disclosure:</strong> Figures shown represent a
+        hypothetical, capacity-constrained simulation of licensing the Fourth State RF Lead-Lag
+        algorithm to manage {fmtUsd(totalCapitalUsd)} in proprietary capital and do not guarantee
+        future performance. Historical cycle rows reflect recorded Base L2 JevCore telemetry, and
+        live market metrics stream from OKX public L2 order-book feeds (zero API keys).
       </section>
     </div>
   )

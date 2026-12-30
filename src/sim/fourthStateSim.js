@@ -181,13 +181,15 @@ export function computePulseEconomics({
 
 export function runInstitutionalSimulation({
   totalCapitalUsd = 5000000,
-  activeAllocationPct = 40,
+  activeAllocationPct = 50,
   profileId = 'P1_PLUS_4MS',
-  feeTierId = 'VIP_PRIME_5BPS',
+  feeTierId = 'VIP_MM_2_5BPS',
   horizonDays = 365,
   slippageSensitivity = 1.0,
   reserveYieldApy = 4.25,
   autoReinvest = true,
+  monthlyLicenseFeeUsd = 15000,
+  performanceFeePct = 15,
   liveFeed = null,
 }) {
   const profile = LATENCY_PROFILES.find((p) => p.id === profileId) || LATENCY_PROFILES[0]
@@ -325,6 +327,18 @@ export function runInstitutionalSimulation({
 
   const profitFactor = totalLoss > 0 ? totalGrossProfit / totalLoss : totalGrossProfit > 0 ? 99.9 : 0
 
+  // Customer Algorithm Licensing & ROI Economics (Customer paying to run the algo on their $5M)
+  const totalLicenseFeeUsd = monthlyLicenseFeeUsd * (horizonDays / 30)
+  const totalPerfFeeUsd = Math.max(0, netProfitUsd) * (performanceFeePct / 100)
+  const totalAlgoCostUsd = totalLicenseFeeUsd + totalPerfFeeUsd
+  const netCustomerProfitUsd = netProfitUsd - totalAlgoCostUsd
+  const netCustomerEndingEquityUsd = totalCapitalUsd + netCustomerProfitUsd
+  const netCustomerReturnPct = (netCustomerProfitUsd / totalCapitalUsd) * 100
+  const licenseRoiMultiple = totalAlgoCostUsd > 0 ? netCustomerProfitUsd / totalAlgoCostUsd : 0
+  const avgDailyGrossPnl = horizonDays > 0 ? netProfitUsd / horizonDays : 0
+  const paybackDays =
+    avgDailyGrossPnl > 0 && totalLicenseFeeUsd > 0 ? totalLicenseFeeUsd / avgDailyGrossPnl : 0
+
   // Capacity curve across capital levels ($250k to $10M)
   const capacityCurve = [250000, 500000, 1000000, 2500000, 5000000, 7500000, 10000000].map((cap) => {
     const cEcon = computePulseEconomics({
@@ -381,12 +395,25 @@ export function runInstitutionalSimulation({
       slippageSensitivity,
       reserveYieldApy,
       autoReinvest,
+      monthlyLicenseFeeUsd,
+      performanceFeePct,
     },
     economics: {
       ...baseEcon,
       endingTrancheUsd: endingEcon.effectiveTrancheUsd,
       endingActiveCapitalUsd: endingEcon.activeCapitalUsd,
       endingReserveCapitalUsd: endingEcon.reserveCapitalUsd,
+    },
+    customerEconomics: {
+      grossAlgoPnlUsd: Math.round(netProfitUsd * 100) / 100,
+      totalLicenseFeeUsd: Math.round(totalLicenseFeeUsd * 100) / 100,
+      totalPerfFeeUsd: Math.round(totalPerfFeeUsd * 100) / 100,
+      totalAlgoCostUsd: Math.round(totalAlgoCostUsd * 100) / 100,
+      netCustomerProfitUsd: Math.round(netCustomerProfitUsd * 100) / 100,
+      netCustomerEndingEquityUsd: Math.round(netCustomerEndingEquityUsd * 100) / 100,
+      netCustomerReturnPct: Math.round(netCustomerReturnPct * 100) / 100,
+      licenseRoiMultiple: Math.round(licenseRoiMultiple * 100) / 100,
+      paybackDays: Math.round(paybackDays * 10) / 10,
     },
     summary: {
       endingEquityUsd: Math.round(equity * 100) / 100,

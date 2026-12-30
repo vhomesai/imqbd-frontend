@@ -71,7 +71,7 @@ function App() {
             className={`nav-tab ${activeTab === 'simulation' ? 'nav-tab--active' : ''}`}
             onClick={() => switchTab('simulation')}
           >
-            $5M HFT Simulation
+            $5M Algo Simulator
           </button>
           <button
             type="button"
