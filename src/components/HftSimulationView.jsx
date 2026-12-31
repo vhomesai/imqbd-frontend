@@ -4,6 +4,7 @@ import {
   REAL_BASE_HFT_RUNS,
   REAL_FOURTH_STATE_SESSION_SUMMARY,
 } from '../data/realAlgoRuns'
+import { PYPM_OKX_5M_SIMULATION } from '../data/pypmOkxRuns'
 import {
   FEE_TIERS,
   HORIZON_OPTIONS,
@@ -42,6 +43,7 @@ export default function HftSimulationView() {
   const [okxSnapshot, setOkxSnapshot] = useState(null)
   const [okxStatus, setOkxStatus] = useState('connecting')
   const [livePulses, setLivePulses] = useState([])
+  const [pypmHorizon, setPypmHorizon] = useState('rolling2y')
 
   function applyOptimalCustomerPreset() {
     setProfileId('P1_PLUS_4MS')
@@ -113,6 +115,7 @@ export default function HftSimulationView() {
       mode: 'CUSTOMER_ALGO_LICENSING_5M_MANAGED_CAPITAL',
       model: 'Ionospheric RF Cross-Market Lead-Lag (TY3 <-> DC2 / Base L2)',
       verified_historical_runs: REAL_BASE_HFT_RUNS,
+      pypm_okx_5m_backtests: PYPM_OKX_5M_SIMULATION,
       disclosure: 'HYPOTHETICAL_SIMULATION_FOR_CUSTOMER_EVALUATION_ONLY',
       ...sim,
     }
@@ -550,6 +553,102 @@ export default function HftSimulationView() {
                   <td className={row.annualizedYieldPct >= 0 ? 'pos' : 'neg'}>
                     {row.annualizedYieldPct.toFixed(1)}%
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </article>
+      </section>
+
+      <section className="two-col-grid">
+        <article className="panel-box">
+          <h2>PyPM OKX $5M Historical Backtests</h2>
+          <p className="muted">
+            Real OKX v5 BTC-USDT &amp; ETH-USDT candles (50% active sleeve + 4.25% APY reserve,
+            square-root L2 impact).
+          </p>
+          <div className="preset-row" style={{ marginBottom: '0.75rem' }}>
+            {[
+              { id: 'rolling2y', label: '2Y Rolling OOS' },
+              { id: 'intraday1H', label: '1H (90D)' },
+              { id: 'intraday15m', label: '15m (30D)' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`chip-btn ${pypmHorizon === opt.id ? 'chip-btn--active' : ''}`}
+                onClick={() => setPypmHorizon(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const runs =
+              pypmHorizon === 'rolling2y'
+                ? PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.runs
+                : pypmHorizon === 'intraday1H'
+                  ? PYPM_OKX_5M_SIMULATION.intraday1H.runs
+                  : PYPM_OKX_5M_SIMULATION.intraday15m.runs
+            return (
+              <table className="data-table mono">
+                <thead>
+                  <tr>
+                    <th>Strategy</th>
+                    <th>Equity</th>
+                    <th>Ret</th>
+                    <th>Sharpe</th>
+                    <th>Max DD</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runs.map((r) => (
+                    <tr key={r.strategy}>
+                      <td>{r.strategy.replace(' (50% Active + Reserve)', '')}</td>
+                      <td>{fmtCompactUsd(r.final_equity)}</td>
+                      <td className={r.percent_return >= 0 ? 'pos' : 'neg'}>
+                        {r.percent_return >= 0 ? '+' : ''}
+                        {(r.percent_return * 100).toFixed(1)}%
+                      </td>
+                      <td>{r.sharpe_ratio.toFixed(2)}</td>
+                      <td>-{(r.percent_max_drawdown * 100).toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          })()}
+        </article>
+
+        <article className="panel-box">
+          <h2>Intraday 1H L2 TWAP vs. Single-Shot Impact</h2>
+          <p className="muted">
+            MACD 12/26 on $5M capital (90D, 92 trades): TWAP-10 cuts square-root L2 impact from
+            3.78 → 1.20 bps/leg; Rolling Meta-Labeling kept{' '}
+            {PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.diagnostics.meta_labeling.meta_filtered_buys_kept}
+            /
+            {PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.diagnostics.meta_labeling.primary_macd_buys}{' '}
+            buys (3.6% Max DD).
+          </p>
+          <table className="data-table mono">
+            <thead>
+              <tr>
+                <th>Fee Tier</th>
+                <th>Mode</th>
+                <th>Impact</th>
+                <th>Exec Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PYPM_OKX_5M_SIMULATION.intraday1H.feeImpactMatrix.map((row) => (
+                <tr
+                  key={`${row.tier_id}-${row.mode}`}
+                  className={row.tier_id === feeTierId && row.mode === 'TWAP-10' ? 'row-active' : ''}
+                >
+                  <td>{row.label.split(' (')[0]}</td>
+                  <td>{row.mode}</td>
+                  <td>{row.avg_impact_bps.toFixed(2)} bps</td>
+                  <td>{fmtCompactUsd(row.total_execution_cost_usd)}</td>
                 </tr>
               ))}
             </tbody>
