@@ -4,7 +4,10 @@ import {
   REAL_BASE_HFT_RUNS,
   REAL_FOURTH_STATE_SESSION_SUMMARY,
 } from '../data/realAlgoRuns'
-import { PYPM_OKX_5M_SIMULATION } from '../data/pypmOkxRuns'
+import {
+  PYPM_OKX_5M_SIMULATION,
+  PYPM_OKX_6PAIR_PERP,
+} from '../data/pypmOkxRuns'
 import {
   FEE_TIERS,
   HORIZON_OPTIONS,
@@ -43,7 +46,7 @@ export default function HftSimulationView() {
   const [okxSnapshot, setOkxSnapshot] = useState(null)
   const [okxStatus, setOkxStatus] = useState('connecting')
   const [livePulses, setLivePulses] = useState([])
-  const [pypmHorizon, setPypmHorizon] = useState('rolling2y')
+  const [pypmHorizon, setPypmHorizon] = useState('perp2y')
 
   function applyOptimalCustomerPreset() {
     setProfileId('P1_PLUS_4MS')
@@ -116,6 +119,7 @@ export default function HftSimulationView() {
       model: 'Ionospheric RF Cross-Market Lead-Lag (TY3 <-> DC2 / Base L2)',
       verified_historical_runs: REAL_BASE_HFT_RUNS,
       pypm_okx_5m_backtests: PYPM_OKX_5M_SIMULATION,
+      pypm_okx_6pair_perp: PYPM_OKX_6PAIR_PERP,
       disclosure: 'HYPOTHETICAL_SIMULATION_FOR_CUSTOMER_EVALUATION_ONLY',
       ...sim,
     }
@@ -564,12 +568,14 @@ export default function HftSimulationView() {
         <article className="panel-box">
           <h2>PyPM OKX $5M Historical Backtests</h2>
           <p className="muted">
-            Real OKX v5 BTC-USDT &amp; ETH-USDT candles (50% active sleeve + 4.25% APY reserve,
-            square-root L2 impact).
+            Real OKX v5 candles &amp; SWAP funding (50% active sleeve + 4.25% APY reserve,
+            square-root L2 impact &amp; TWAP-10).
           </p>
           <div className="preset-row" style={{ marginBottom: '0.75rem' }}>
             {[
-              { id: 'rolling2y', label: '2Y Rolling OOS' },
+              { id: 'perp2y', label: '6-Pair Perp (2Y)' },
+              { id: 'perp1hMeta', label: '6-Pair 1H Meta-ML' },
+              { id: 'rolling2y', label: '2-Pair OOS (2Y)' },
               { id: 'intraday1H', label: '1H (90D)' },
               { id: 'intraday15m', label: '15m (30D)' },
             ].map((opt) => (
@@ -584,12 +590,17 @@ export default function HftSimulationView() {
             ))}
           </div>
           {(() => {
+            const isPerpView = pypmHorizon === 'perp2y' || pypmHorizon === 'perp1hMeta'
             const runs =
-              pypmHorizon === 'rolling2y'
-                ? PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.runs
-                : pypmHorizon === 'intraday1H'
-                  ? PYPM_OKX_5M_SIMULATION.intraday1H.runs
-                  : PYPM_OKX_5M_SIMULATION.intraday15m.runs
+              pypmHorizon === 'perp2y'
+                ? PYPM_OKX_6PAIR_PERP.daily2yPerpSuite
+                : pypmHorizon === 'perp1hMeta'
+                  ? PYPM_OKX_6PAIR_PERP.intraday1hOosSuite
+                  : pypmHorizon === 'rolling2y'
+                    ? PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.runs
+                    : pypmHorizon === 'intraday1H'
+                      ? PYPM_OKX_5M_SIMULATION.intraday1H.runs
+                      : PYPM_OKX_5M_SIMULATION.intraday15m.runs
             return (
               <table className="data-table mono">
                 <thead>
@@ -598,20 +609,31 @@ export default function HftSimulationView() {
                     <th>Equity</th>
                     <th>Ret</th>
                     <th>Sharpe</th>
-                    <th>Max DD</th>
+                    <th>{isPerpView ? 'Funding' : 'Max DD'}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {runs.map((r) => (
                     <tr key={r.strategy}>
-                      <td>{r.strategy.replace(' (50% Active + Reserve)', '')}</td>
+                      <td>
+                        {r.strategy
+                          .replace(' (50% Active + Reserve)', '')
+                          .replace(' (Vol + Funding, No Stop)', ' (Signal Exit)')}
+                      </td>
                       <td>{fmtCompactUsd(r.final_equity)}</td>
                       <td className={r.percent_return >= 0 ? 'pos' : 'neg'}>
                         {r.percent_return >= 0 ? '+' : ''}
                         {(r.percent_return * 100).toFixed(1)}%
                       </td>
                       <td>{r.sharpe_ratio.toFixed(2)}</td>
-                      <td>-{(r.percent_max_drawdown * 100).toFixed(1)}%</td>
+                      {isPerpView ? (
+                        <td className={r.net_funding_pnl_usd >= 0 ? 'pos' : 'neg'}>
+                          {r.net_funding_pnl_usd >= 0 ? '+' : ''}
+                          {fmtCompactUsd(r.net_funding_pnl_usd)}
+                        </td>
+                      ) : (
+                        <td>-{(r.percent_max_drawdown * 100).toFixed(1)}%</td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -621,19 +643,28 @@ export default function HftSimulationView() {
         </article>
 
         <article className="panel-box">
-          <h2>Intraday 1H L2 TWAP vs. Single-Shot Impact</h2>
+          <h2>L2 TWAP Impact, Funding &amp; 1H Meta-ML Edge</h2>
           <p className="muted">
-            MACD 12/26 on $5M capital (90D, 92 trades): TWAP-10 cuts square-root L2 impact from
-            3.78 → 1.20 bps/leg; Rolling Meta-Labeling kept{' '}
-            {PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.diagnostics.meta_labeling.meta_filtered_buys_kept}
-            /
-            {PYPM_OKX_5M_SIMULATION.rollingWalkForwardOos2Y.diagnostics.meta_labeling.primary_macd_buys}{' '}
-            buys (3.6% Max DD).
+            2026 Bear 6-Pair L/S Perp:{' '}
+            <strong className="pos">
+              +{(PYPM_OKX_6PAIR_PERP.bear2026LsPerp.percent_return * 100).toFixed(1)}%
+            </strong>{' '}
+            ({fmtCompactUsd(PYPM_OKX_6PAIR_PERP.bear2026LsPerp.final_equity)}, Sharpe{' '}
+            {PYPM_OKX_6PAIR_PERP.bear2026LsPerp.sharpe_ratio.toFixed(2)}, Short PnL +
+            {fmtCompactUsd(PYPM_OKX_6PAIR_PERP.bear2026LsPerp.short_net_pnl_usd)} vs. -53.6% basket).
+            1H Meta-ML precision:{' '}
+            <strong>
+              {(PYPM_OKX_6PAIR_PERP.intraday1hMetaDiagnostics.raw_primary_precision * 100).toFixed(1)}%
+              {' → '}
+              {(PYPM_OKX_6PAIR_PERP.intraday1hMetaDiagnostics.filtered_precision * 100).toFixed(1)}%
+            </strong>{' '}
+            ({PYPM_OKX_6PAIR_PERP.intraday1hMetaDiagnostics.meta_signals_kept}/
+            {PYPM_OKX_6PAIR_PERP.intraday1hMetaDiagnostics.primary_signals_seen} signals).
           </p>
           <table className="data-table mono">
             <thead>
               <tr>
-                <th>Fee Tier</th>
+                <th>Fee Tier (1H 90D)</th>
                 <th>Mode</th>
                 <th>Impact</th>
                 <th>Exec Cost</th>
