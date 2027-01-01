@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { subscribeOkxOrderBook } from '../api/okxPublic'
 import {
+  applyLiveTickToPaperSnapshot,
+  fetchLatestPaperSnapshot,
+} from '../api/paperFeed'
+import {
   REAL_BASE_HFT_RUNS,
   REAL_FOURTH_STATE_SESSION_SUMMARY,
 } from '../data/realAlgoRuns'
@@ -8,6 +12,7 @@ import {
   PYPM_OKX_5M_SIMULATION,
   PYPM_OKX_6PAIR_PERP,
 } from '../data/pypmOkxRuns'
+import { LIVE_OKX_PAPER_TELEMETRY } from '../data/livePaperTelemetry'
 import {
   FEE_TIERS,
   HORIZON_OPTIONS,
@@ -47,6 +52,8 @@ export default function HftSimulationView() {
   const [okxStatus, setOkxStatus] = useState('connecting')
   const [livePulses, setLivePulses] = useState([])
   const [pypmHorizon, setPypmHorizon] = useState('perp2y')
+  const [paperSnapshot, setPaperSnapshot] = useState(LIVE_OKX_PAPER_TELEMETRY)
+  const [paperFeedStatus, setPaperFeedStatus] = useState('bundled')
 
   function applyOptimalCustomerPreset() {
     setProfileId('P1_PLUS_4MS')
@@ -83,6 +90,36 @@ export default function HftSimulationView() {
 
   const liveFeed = useLiveOkx ? okxSnapshot : null
 
+  async function refreshPaperFeed(abortSignal) {
+    setPaperFeedStatus('syncing')
+    try {
+      const fresh = await fetchLatestPaperSnapshot(abortSignal)
+      if (!abortSignal?.aborted) {
+        setPaperSnapshot(fresh)
+        setPaperFeedStatus('live')
+      }
+    } catch {
+      if (!abortSignal?.aborted) {
+        setPaperFeedStatus('bundled')
+      }
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    refreshPaperFeed(controller.signal)
+    const timer = window.setInterval(() => refreshPaperFeed(controller.signal), 300000)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  const livePaper = useMemo(
+    () => applyLiveTickToPaperSnapshot(paperSnapshot, liveFeed),
+    [paperSnapshot, liveFeed],
+  )
+
   const sim = useMemo(
     () =>
       runInstitutionalSimulation({
@@ -118,6 +155,7 @@ export default function HftSimulationView() {
       mode: 'CUSTOMER_ALGO_LICENSING_5M_MANAGED_CAPITAL',
       model: 'Ionospheric RF Cross-Market Lead-Lag (TY3 <-> DC2 / Base L2)',
       verified_historical_runs: REAL_BASE_HFT_RUNS,
+      live_forward_paper_trader: livePaper,
       pypm_okx_5m_backtests: PYPM_OKX_5M_SIMULATION,
       pypm_okx_6pair_perp: PYPM_OKX_6PAIR_PERP,
       disclosure: 'HYPOTHETICAL_SIMULATION_FOR_CUSTOMER_EVALUATION_ONLY',
@@ -557,6 +595,111 @@ export default function HftSimulationView() {
                   <td className={row.annualizedYieldPct >= 0 ? 'pos' : 'neg'}>
                     {row.annualizedYieldPct.toFixed(1)}%
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </article>
+      </section>
+
+      <section className="two-col-grid">
+        <article className="panel-box">
+          <div className="response-panel__heading">
+            <h2>Live Forward OKX Paper Portfolio ($5M)</h2>
+            <button
+              type="button"
+              className="chip-btn"
+              onClick={() => refreshPaperFeed()}
+              disabled={paperFeedStatus === 'syncing'}
+            >
+              {paperFeedStatus === 'syncing'
+                ? 'Syncing…'
+                : paperFeedStatus === 'live'
+                  ? 'Live Sync ✓'
+                  : 'Refresh Feed'}
+            </button>
+          </div>
+          <p className="muted">
+            Cycle #{livePaper.cycle_number} ({livePaper.timestamp_utc.slice(0, 16).replace('T', ' ')} UTC)
+            {' · '}Equity:{' '}
+            <strong className={livePaper.portfolio.total_return_pct >= 0 ? 'pos' : 'neg'}>
+              {fmtUsd(livePaper.portfolio.total_equity_usd, 2)} (
+              {livePaper.portfolio.total_return_pct >= 0 ? '+' : ''}
+              {livePaper.portfolio.total_return_pct.toFixed(3)}%)
+            </strong>
+            {' · '}uPnL:{' '}
+            <strong className={livePaper.portfolio.unrealized_pnl_usd >= 0 ? 'pos' : 'neg'}>
+              {livePaper.portfolio.unrealized_pnl_usd >= 0 ? '+' : ''}
+              {fmtUsd(livePaper.portfolio.unrealized_pnl_usd, 2)}
+            </strong>
+            {' · '}Reserve: {fmtCompactUsd(livePaper.portfolio.reserve_cash_usd)}
+          </p>
+          <table className="data-table mono">
+            <thead>
+              <tr>
+                <th>Pair</th>
+                <th>Side</th>
+                <th>Entry → Mark</th>
+                <th>Notional</th>
+                <th>uPnL</th>
+              </tr>
+            </thead>
+            <tbody>
+              {livePaper.open_positions.length > 0 ? (
+                livePaper.open_positions.map((pos) => (
+                  <tr key={pos.symbol} className={pos.live_tick ? 'row-active' : ''}>
+                    <td>{pos.symbol}</td>
+                    <td className={pos.side === 'LONG' ? 'pos' : 'neg'}>{pos.side}</td>
+                    <td>
+                      {pos.entry_price >= 100
+                        ? `${pos.entry_price.toFixed(2)} → ${pos.mark_price.toFixed(2)}`
+                        : `${pos.entry_price.toFixed(4)} → ${pos.mark_price.toFixed(4)}`}
+                    </td>
+                    <td>{fmtCompactUsd(pos.notional_usd)}</td>
+                    <td className={pos.unrealized_pnl_usd >= 0 ? 'pos' : 'neg'}>
+                      {pos.unrealized_pnl_usd >= 0 ? '+' : ''}
+                      {fmtUsd(pos.unrealized_pnl_usd, 2)}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="muted">
+                    Flat — waiting for next confirmed 1H crossover passing meta-labeling gate.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </article>
+
+        <article className="panel-box">
+          <h2>6-Pair Live 1H Signal &amp; Meta-Labeling Radar</h2>
+          <p className="muted">
+            Purged 1H Random Forest ({livePaper.model_diagnostics.training_trades} trades,{' '}
+            {(livePaper.model_diagnostics.positive_class_rate * 100).toFixed(1)}% base WR) scoring
+            live OKX pairs against 50% gate; streaming {okxInstId} tick live-marks matching position.
+          </p>
+          <table className="data-table mono">
+            <thead>
+              <tr>
+                <th>Pair</th>
+                <th>Trend</th>
+                <th>P(win)</th>
+                <th>72h Vol</th>
+                <th>TWAP-10</th>
+              </tr>
+            </thead>
+            <tbody>
+              {livePaper.signal_radar.map((r) => (
+                <tr key={r.symbol} className={r.symbol === okxInstId ? 'row-active' : ''}>
+                  <td>{r.symbol}</td>
+                  <td className={r.trend_regime === 'BULL' ? 'pos' : 'neg'}>{r.trend_regime}</td>
+                  <td className={r.meta_pass ? 'pos' : 'muted'}>
+                    {(r.meta_prob * 100).toFixed(1)}% {r.meta_pass ? 'PASS' : 'HOLD'}
+                  </td>
+                  <td>{(r.ann_vol * 100).toFixed(1)}%</td>
+                  <td>{r.est_twap10_impact_bps.toFixed(2)} bps</td>
                 </tr>
               ))}
             </tbody>
